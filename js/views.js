@@ -2211,11 +2211,16 @@ function renderPlanner(container) {
                 </h2>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Kelola dan jadwalkan rencana konten visual tim Humas BPS Provinsi Kalimantan Barat.</p>
             </div>
-            ${!isKepala && isUserAdminOrKetua() ? `
-                <button onclick="openModal('content')" class="btn-primary flex items-center gap-2 shadow-md py-2.5 px-5 text-xs font-bold uppercase tracking-wider">
-                    <i class="fa-solid fa-plus text-xs"></i> Tambah Konten Baru
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="exportRealizedContentRubrikasiExcel()" class="btn-secondary text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 py-2.5 px-4 bg-white dark:bg-slate-800 border border-slate-255 dark:border-slate-700 shadow-xs">
+                    <i class="fa-solid fa-file-excel text-emerald-600 dark:text-emerald-400"></i> Export Excel Realisasi
                 </button>
-            ` : ''}
+                ${!isKepala && isUserAdminOrKetua() ? `
+                    <button onclick="openModal('content')" class="btn-primary flex items-center gap-2 shadow-md py-2.5 px-5 text-xs font-bold uppercase tracking-wider">
+                        <i class="fa-solid fa-plus text-xs"></i> Tambah Konten Baru
+                    </button>
+                ` : ''}
+            </div>
         </div>
 
         <div class="bg-white/80 dark:bg-slate-800/80 backdrop-blur-md p-4 rounded-2xl border border-slate-200 dark:border-slate-700 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 shadow-xs">
@@ -2725,6 +2730,9 @@ function renderRekapRutin(container) {
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Daftar rekapitulasi, monitoring sebaran tugas harian, dan rubrikasi berkala kehumasan.</p>
             </div>
             <div class="flex flex-wrap gap-2">
+                <button onclick="exportRealizedContentRubrikasiExcel()" class="btn-secondary text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 py-2.5 px-4 bg-white dark:bg-slate-800 border border-slate-255 dark:border-slate-700 shadow-xs">
+                    <i class="fa-solid fa-file-excel text-emerald-600 dark:text-emerald-400"></i> Export Rekap Realisasi
+                </button>
                 <button onclick="exportRutinReport('excel')" class="btn-secondary text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 py-2.5 px-4 bg-white border border-slate-255 shadow-xs">
                     <i class="fa-solid fa-file-excel"></i> Excel
                 </button>
@@ -3044,13 +3052,463 @@ function drawRutinTable() {
     });
 
     window.exportRutinReport = function (type) {
+        if (type === 'excel') {
+            window.exportRealizedContentRubrikasiExcel();
+            return;
+        }
         const headers = ["Tanggal", "Hari", "Rubrikasi", "Kegiatan", "Petugas", "Status"];
         const rows = filtered.map(item => [formatDate(item.tanggal), item.hari || '-', item.rubrikasi || '-', item.kegiatan, item.petugas || '-', item.status || 'Ditugaskan']);
         if (type === 'csv') downloadCSV(headers, rows, `Rekap_Rutin_SIMHumas_${new Date().toISOString().split('T')[0]}.csv`);
-        else if (type === 'excel') downloadExcel(headers, rows, `Rekap_Rutin_SIMHumas_${new Date().toISOString().split('T')[0]}.xls`);
         else openPrintReportWindow("Rekap Kegiatan Rutin Kehumasan BPS Kalbar", headers, rows);
     };
 }
+
+// Lazy-load ExcelJS library on demand for styled Excel workbooks with borders and merged headers
+window.ensureExcelJs = window.ensureExcelJs || function() {
+    if (typeof window.ExcelJS !== 'undefined') {
+        return Promise.resolve(window.ExcelJS);
+    }
+    if (window._excelJsLoadPromise) {
+        return window._excelJsLoadPromise;
+    }
+    window._excelJsLoadPromise = new Promise((resolve) => {
+        const loadScript = (src, onFail) => {
+            const script = document.createElement('script');
+            script.src = src;
+            script.async = true;
+            script.onload = () => resolve(typeof window.ExcelJS !== 'undefined' ? window.ExcelJS : null);
+            script.onerror = () => {
+                if (typeof onFail === 'function') onFail();
+                else resolve(null);
+            };
+            document.head.appendChild(script);
+        };
+        loadScript('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js', () => {
+            loadScript('/node_modules/exceljs/dist/exceljs.min.js', () => resolve(null));
+        });
+    }).then((lib) => {
+        if (!lib) window._excelJsLoadPromise = null;
+        return lib;
+    });
+    return window._excelJsLoadPromise;
+};
+
+// Klasifikasi rubrikasi konten terealisasi ke 6 kolom Tabel 11 Rekapitulasi Konten Medsos BPS Kalbar
+function classifyRealizedContentRubrik(item) {
+    if (!item) return 'Lainnya';
+    const rawRubrik = String(item.rubrikasi || '').toLowerCase().trim();
+    const title = String(item.kegiatan || item.judul || item.hari_besar || '').toLowerCase().trim();
+    const desc = String(item.konsep || item.keterangan || item.deskripsi || '').toLowerCase().trim();
+
+    // 1. SE2026
+    if (
+        rawRubrik.includes('se2026') ||
+        title.includes('se2026') ||
+        title.includes('se 2026') ||
+        title.includes('sensus ekonomi') ||
+        desc.includes('se2026')
+    ) {
+        return 'SE2026';
+    }
+
+    // 2. Rilis BRS
+    if (
+        rawRubrik.includes('rilisbrs') ||
+        rawRubrik.includes('infografisbrs') ||
+        title.includes('brs') ||
+        title.includes('berita resmi statistik') ||
+        title.includes('poster dan infografis')
+    ) {
+        return 'Rilis BRS';
+    }
+
+    // 3. Promosi Statistik
+    if (
+        rawRubrik.includes('promosistatistik') ||
+        rawRubrik.includes('selasasensus') ||
+        rawRubrik.includes('rilispublikasi') ||
+        rawRubrik.includes('ddakalbar') ||
+        rawRubrik.includes('skd') ||
+        title.includes('promosi statistik') ||
+        title.includes('selasa sensus') ||
+        title.includes('rilis publikasi') ||
+        title.includes('upload publikasi') ||
+        title.includes('publikasi ') ||
+        title.includes('hasil skd')
+    ) {
+        return 'Promosi Statistik';
+    }
+
+    // 4. Ucapan Hari Besar
+    if (
+        rawRubrik.includes('haribesar') ||
+        title.includes('ucapan') ||
+        title.includes('hari ') ||
+        title.includes('tahun baru') ||
+        title.includes('imlek') ||
+        title.includes('isra mikraj') ||
+        title.includes('idul') ||
+        title.includes('nyepi') ||
+        title.includes('waisak') ||
+        title.includes('paskah') ||
+        title.includes('isa almasih') ||
+        title.includes('maulid') ||
+        title.includes('natal') ||
+        title.includes('ulang tahun') ||
+        title.includes('dirgahayu')
+    ) {
+        return 'Ucapan Hari Besar';
+    }
+
+    // 5. Berita/Dokumentasi Kegiatan
+    if (
+        rawRubrik.includes('klik') ||
+        rawRubrik.includes('laporan') ||
+        rawRubrik.includes('rripontianak') ||
+        title.includes('klik') ||
+        title.includes('rekap mingguan') ||
+        title.includes('dokumentasi') ||
+        title.includes('audiensi') ||
+        title.includes('rapim') ||
+        title.includes('rapat') ||
+        title.includes('expo') ||
+        title.includes('smanta') ||
+        title.includes('smansa') ||
+        title.includes('pembekalan') ||
+        title.includes('pembinaan') ||
+        title.includes('apel') ||
+        title.includes('upacara') ||
+        title.includes('musrembang') ||
+        title.includes('musrenbang') ||
+        title.includes('wawancara') ||
+        title.includes('fgd') ||
+        title.includes('groundcheck') ||
+        title.includes('rri') ||
+        title.includes('kegiatan') ||
+        title.includes('kaleidoskop')
+    ) {
+        return 'Berita/Dokumentasi Kegiatan';
+    }
+
+    // 6. Lainnya
+    return 'Lainnya';
+}
+
+// Export Excel Tabel 11. Rekapitulasi Konten di Media Sosial BPS Kalbar berdasarkan rubrikasi selama Tahun 2026
+window.exportRealizedContentRubrikasiExcel = async function() {
+    if (typeof window.syncCompletedContentToRekapRutin === 'function') {
+        window.syncCompletedContentToRekapRutin(db, null, false);
+    }
+
+    const monthNames = [
+        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    const rubrikColumns = [
+        'Promosi Statistik',
+        'Berita/Dokumentasi Kegiatan',
+        'Rilis BRS',
+        'SE2026',
+        'Ucapan Hari Besar',
+        'Lainnya'
+    ];
+
+    // Tentukan tahun target (default 2026 atau sesuai filter bulan aktif)
+    let targetYear = 2026;
+    if (typeof plannerMonthFilter === 'string' && /^\d{4}-\d{2}/.test(plannerMonthFilter)) {
+        targetYear = parseInt(plannerMonthFilter.slice(0, 4), 10) || 2026;
+    } else if (typeof rutinStartDateFilter === 'string' && /^\d{4}-\d{2}/.test(rutinStartDateFilter)) {
+        targetYear = parseInt(rutinStartDateFilter.slice(0, 4), 10) || 2026;
+    }
+
+    const isRutinRealized = (r) => {
+        if (!r) return false;
+        if (Number(r.progres) >= 100 || Number(r.progress) >= 100) return true;
+        const st = String(r.status || '').toLowerCase().trim();
+        return st === 'selesai' || st === 'posted' || st === 'done' || st === 'published' || st === 'terbit' || st === 'sukses';
+    };
+
+    const isPlannerRealized = (c) => {
+        if (!c) return false;
+        if (typeof window.isContentPlannerCompleted === 'function') {
+            return window.isContentPlannerCompleted(c);
+        }
+        if (Number(c.progres) >= 100) return true;
+        const st = String(c.status || '').toLowerCase().trim();
+        return st === 'posted' || st === 'done' || st === 'selesai' || st === 'published' || st === 'terbit' || st === 'sukses';
+    };
+
+    const realizedRecords = [];
+    const seenPlannerIds = new Set();
+    const seenTitleDates = new Set();
+
+    // 1. Kumpulkan seluruh konten terealisasi dari Rekap Rutin
+    (db.rekapRutin || []).forEach(r => {
+        if (!isRutinRealized(r)) return;
+        const dateStr = formatDateInput(r.tanggal || r.jadwal || '');
+        if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+        const yr = parseInt(dateStr.slice(0, 4), 10);
+        const moIdx = parseInt(dateStr.slice(5, 7), 10) - 1;
+        if (yr !== targetYear || moIdx < 0 || moIdx > 11) return;
+
+        if (r.content_planner_id) seenPlannerIds.add(Number(r.content_planner_id));
+        if (r.linked_source === 'content_planner' && r.linked_id) seenPlannerIds.add(Number(r.linked_id));
+
+        const titleNorm = String(r.kegiatan || r.judul || '').trim().toLowerCase();
+        if (titleNorm) {
+            seenTitleDates.add(`${titleNorm}|${dateStr}`);
+        }
+
+        realizedRecords.push({
+            tanggal: dateStr,
+            monthIdx: moIdx,
+            judul: r.kegiatan || r.judul || '-',
+            rubrikasiAsli: r.rubrikasi || '-',
+            kategoriTabel: classifyRealizedContentRubrik(r),
+            petugas: r.petugas || r.pic || '-',
+            status: r.status || 'Selesai',
+            sumber: r.linked_source === 'content_planner' ? 'Content Planner & Rekap Rutin' : 'Rekap Rutin',
+            raw: r
+        });
+    });
+
+    // 2. Kumpulkan konten terealisasi dari Content Planner yang belum tercatat di daftar di atas
+    (db.contentPlanner || []).forEach(c => {
+        if (!isPlannerRealized(c)) return;
+        const cId = Number(c.id);
+        if (cId && seenPlannerIds.has(cId)) return;
+
+        const dateStr = formatDateInput(c.jadwal || c.tanggal_posting || c.tanggal || '');
+        if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+        const yr = parseInt(dateStr.slice(0, 4), 10);
+        const moIdx = parseInt(dateStr.slice(5, 7), 10) - 1;
+        if (yr !== targetYear || moIdx < 0 || moIdx > 11) return;
+
+        const titleNorm = String(c.judul || c.kegiatan || '').trim().toLowerCase();
+        if (titleNorm && seenTitleDates.has(`${titleNorm}|${dateStr}`)) return;
+        if (titleNorm) seenTitleDates.add(`${titleNorm}|${dateStr}`);
+
+        realizedRecords.push({
+            tanggal: dateStr,
+            monthIdx: moIdx,
+            judul: c.judul || c.kegiatan || '-',
+            rubrikasiAsli: c.rubrikasi || (typeof inferRubrikFromContent === 'function' ? inferRubrikFromContent(c) : '-'),
+            kategoriTabel: classifyRealizedContentRubrik(c),
+            petugas: c['assign To'] || c.assignTo || c.assignedTo || c.pic || '-',
+            status: c.status || 'Posted',
+            sumber: 'Content Planner',
+            raw: c
+        });
+    });
+
+    // Matriks perhitungan 12 bulan x 6 kolom rubrikasi
+    const matrix = Array.from({ length: 12 }, () => [0, 0, 0, 0, 0, 0]);
+    const colTotals = [0, 0, 0, 0, 0, 0];
+
+    realizedRecords.forEach(rec => {
+        const colIdx = rubrikColumns.indexOf(rec.kategoriTabel);
+        const validCol = colIdx !== -1 ? colIdx : 5;
+        matrix[rec.monthIdx][validCol] += 1;
+        colTotals[validCol] += 1;
+    });
+
+    const tableTitle = `Tabel 11. Rekapitulasi Konten di Media Sosial BPS Kalbar berdasarkan rubrikasi selama Tahun ${targetYear}`;
+    const fileName = `Rekapitulasi_Konten_Medsos_BPS_Kalbar_Tahun_${targetYear}.xlsx`;
+
+    // Coba gunakan ExcelJS untuk menghasilkan file .xlsx dengan border tabel, merge cell, dan perataan persis seperti gambar
+    const ExcelJSLib = await window.ensureExcelJs();
+    if (ExcelJSLib && ExcelJSLib.Workbook) {
+        try {
+            const workbook = new ExcelJSLib.Workbook();
+            workbook.creator = 'SIM Humas BPS Provinsi Kalimantan Barat';
+            workbook.created = new Date();
+
+            // SHEET 1: Tabel 11 Rekapitulasi Konten
+            const ws = workbook.addWorksheet('Rekapitulasi Konten', {
+                views: [{ showGridLines: true }]
+            });
+
+            ws.columns = [
+                { key: 'bulan', width: 16 },
+                { key: 'promosi', width: 16 },
+                { key: 'berita', width: 19 },
+                { key: 'brs', width: 15 },
+                { key: 'se2026', width: 15 },
+                { key: 'haribesar', width: 17 },
+                { key: 'lainnya', width: 15 }
+            ];
+
+            // Judul Tabel (Baris 1-2 digabung A1:G2)
+            ws.mergeCells('A1:G2');
+            const titleCell = ws.getCell('A1');
+            titleCell.value = tableTitle;
+            titleCell.font = { name: 'Arial', size: 11, bold: false };
+            titleCell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+            ws.getRow(1).height = 18;
+            ws.getRow(2).height = 18;
+            ws.getRow(3).height = 10;
+
+            const thinBorder = {
+                top: { style: 'thin', color: { argb: 'FF000000' } },
+                left: { style: 'thin', color: { argb: 'FF000000' } },
+                bottom: { style: 'thin', color: { argb: 'FF000000' } },
+                right: { style: 'thin', color: { argb: 'FF000000' } }
+            };
+
+            // Header Tabel Baris 4 & Baris 5
+            ws.getCell('A4').value = 'Bulan';
+            ws.getCell('B4').value = 'Rubrikasi';
+            rubrikColumns.forEach((colName, idx) => {
+                ws.getCell(5, idx + 2).value = colName;
+            });
+
+            ws.mergeCells('A4:A5');
+            ws.mergeCells('B4:G4');
+            ws.getRow(4).height = 22;
+            ws.getRow(5).height = 40;
+
+            for (let r = 4; r <= 5; r++) {
+                for (let c = 1; c <= 7; c++) {
+                    const cell = ws.getCell(r, c);
+                    cell.border = thinBorder;
+                    cell.font = { name: 'Arial', size: 10, bold: false };
+                    cell.alignment = {
+                        horizontal: 'center',
+                        vertical: r === 4 && c === 1 ? 'top' : (r === 5 ? 'top' : 'middle'),
+                        wrapText: true
+                    };
+                }
+            }
+
+            // Baris Data 12 Bulan (Baris 6 s.d. Baris 17)
+            monthNames.forEach((mName, mIdx) => {
+                const rowNum = 6 + mIdx;
+                const row = ws.getRow(rowNum);
+                row.height = 22;
+
+                const bulanCell = ws.getCell(rowNum, 1);
+                bulanCell.value = mName;
+                bulanCell.font = { name: 'Arial', size: 10 };
+                bulanCell.alignment = { horizontal: 'left', vertical: 'middle' };
+                bulanCell.border = thinBorder;
+
+                for (let cIdx = 0; cIdx < 6; cIdx++) {
+                    const valCell = ws.getCell(rowNum, cIdx + 2);
+                    valCell.value = matrix[mIdx][cIdx];
+                    valCell.font = { name: 'Arial', size: 10 };
+                    valCell.alignment = { horizontal: 'center', vertical: 'middle' };
+                    valCell.border = thinBorder;
+                }
+            });
+
+            // Baris Jumlah (Baris 18)
+            const totalRowNum = 18;
+            ws.getRow(totalRowNum).height = 22;
+            const jumlahLabelCell = ws.getCell(totalRowNum, 1);
+            jumlahLabelCell.value = 'Jumlah';
+            jumlahLabelCell.font = { name: 'Arial', size: 10, bold: true };
+            jumlahLabelCell.alignment = { horizontal: 'left', vertical: 'middle' };
+            jumlahLabelCell.border = thinBorder;
+
+            const colLetters = ['B', 'C', 'D', 'E', 'F', 'G'];
+            for (let cIdx = 0; cIdx < 6; cIdx++) {
+                const totCell = ws.getCell(totalRowNum, cIdx + 2);
+                const colLetter = colLetters[cIdx];
+                totCell.value = {
+                    formula: `SUM(${colLetter}6:${colLetter}17)`,
+                    result: colTotals[cIdx]
+                };
+                totCell.font = { name: 'Arial', size: 10, bold: true };
+                totCell.alignment = { horizontal: 'center', vertical: 'middle' };
+                totCell.border = thinBorder;
+            }
+
+            // SHEET 2: Rincian Konten Terealisasi
+            const wsDetail = workbook.addWorksheet('Rincian Konten Terealisasi');
+            wsDetail.columns = [
+                { header: 'No', key: 'no', width: 6 },
+                { header: 'Tanggal', key: 'tanggal', width: 14 },
+                { header: 'Bulan', key: 'bulan', width: 14 },
+                { header: 'Judul / Kegiatan Konten', key: 'judul', width: 45 },
+                { header: 'Kategori Rubrikasi Tabel', key: 'kategori', width: 26 },
+                { header: 'Rubrikasi Sistem', key: 'rubrikasi', width: 28 },
+                { header: 'PIC / Petugas', key: 'petugas', width: 26 },
+                { header: 'Status', key: 'status', width: 14 },
+                { header: 'Sumber Data', key: 'sumber', width: 22 }
+            ];
+            wsDetail.getRow(1).font = { name: 'Arial', size: 10, bold: true };
+
+            const sortedRecords = [...realizedRecords].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+            sortedRecords.forEach((rec, idx) => {
+                wsDetail.addRow({
+                    no: idx + 1,
+                    tanggal: rec.tanggal,
+                    bulan: monthNames[rec.monthIdx] || '-',
+                    judul: rec.judul,
+                    kategori: rec.kategoriTabel,
+                    rubrikasi: rec.rubrikasiAsli,
+                    petugas: rec.petugas,
+                    status: rec.status,
+                    sumber: rec.sumber
+                });
+            });
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            if (typeof showToast === 'function') {
+                showToast(`Rekapitulasi Konten Terealisasi Tahun ${targetYear} berhasil diekspor ke Excel!`, 'success');
+            }
+            return;
+        } catch (err) {
+            console.warn('[Export Realisasi] ExcelJS error, falling back to SheetJS:', err);
+        }
+    }
+
+    // Fallback menggunakan SheetJS (XLSX) jika ExcelJS tidak termuat
+    if (typeof XLSX !== 'undefined') {
+        const aoa = [
+            [tableTitle, '', '', '', '', '', ''],
+            ['', '', '', '', '', '', ''],
+            ['Bulan', 'Rubrikasi', '', '', '', '', ''],
+            ['', ...rubrikColumns]
+        ];
+        monthNames.forEach((mName, mIdx) => {
+            aoa.push([mName, ...matrix[mIdx]]);
+        });
+        aoa.push(['Jumlah', ...colTotals]);
+
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!merges'] = [
+            { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+            { s: { r: 2, c: 0 }, e: { r: 3, c: 0 } },
+            { s: { r: 2, c: 1 }, e: { r: 2, c: 6 } }
+        ];
+        ws['!cols'] = [
+            { wch: 16 },
+            { wch: 18 },
+            { wch: 24 },
+            { wch: 14 },
+            { wch: 14 },
+            { wch: 18 },
+            { wch: 14 }
+        ];
+        XLSX.utils.book_append_sheet(wb, ws, 'Rekapitulasi Konten');
+        XLSX.writeFile(wb, fileName);
+        if (typeof showToast === 'function') {
+            showToast(`Rekapitulasi Konten Terealisasi Tahun ${targetYear} berhasil diekspor ke Excel!`, 'success');
+        }
+    }
+};
 
 // -------------------------------------------------------------
 // 4. MODUL AD HOC 2026 VIEW
