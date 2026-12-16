@@ -11526,18 +11526,79 @@ let repoSortAsc = false;
 let repoViewMode = 'grid';
 let repoPage = 1;
 const repoLimit = 9;
-let repoActiveFolder = null; // null = Tampilan Awal (Folder Kategori)
+let repoActiveFolder = null; // null = Tampilan Awal (Folder Kategori) atau tampilan subfolder parent
 window.repoActiveFolder = null;
+let repoParentFolder = null; // 'SK Humas' atau 'SOP Tim Humas' saat menelusuri folder utama bersubfolder
+window.repoParentFolder = null;
+
+const REPO_PARENT_CONFIG = {
+    'SK Humas': {
+        id: 'SK Humas',
+        name: 'SK Humas',
+        defaultSubfolders: [
+            { name: 'SK Humas 2026', desc: 'Arsip Surat Keputusan Humas BPS Kalbar Tahun 2026.' },
+            { name: 'SK Humas 2027', desc: 'Arsip Surat Keputusan Humas BPS Kalbar Tahun 2027.' }
+        ],
+        subtitle: 'Arsip SK Tim Humas per Tahun',
+        icon: 'fa-file-signature',
+        color: 'emerald',
+        bgBox: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/80',
+        badge: 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700'
+    },
+    'SOP Tim Humas': {
+        id: 'SOP Tim Humas',
+        name: 'SOP Tim Humas',
+        defaultSubfolders: [
+            { name: 'SOP Tim Humas 2026', desc: 'Dokumen Standar Operasional Prosedur Tim Humas Tahun 2026.' },
+            { name: 'SOP Tim Humas 2027', desc: 'Dokumen Standar Operasional Prosedur Tim Humas Tahun 2027.' }
+        ],
+        subtitle: 'Dokumen SOP Tim Humas per Tahun',
+        icon: 'fa-clipboard-check',
+        color: 'purple',
+        bgBox: 'bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800/80',
+        badge: 'bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-700'
+    }
+};
+
+function isRepoParentFolder(folderId) {
+    return Boolean(folderId && REPO_PARENT_CONFIG[folderId]);
+}
+window.isRepoParentFolder = isRepoParentFolder;
+
+function getRepoParentFolderForCategory(cat) {
+    if (!cat) return null;
+    const cTrim = String(cat).trim();
+    const cLower = cTrim.toLowerCase();
+    if (cLower === 'sk humas' || cLower.startsWith('sk humas ') || cLower.startsWith('sk humas/') || cLower.startsWith('sk humas-')) {
+        return 'SK Humas';
+    }
+    if (cLower === 'sop tim humas' || cLower.startsWith('sop tim humas ') || cLower.startsWith('sop tim humas/') || cLower.startsWith('sop tim humas-')) {
+        return 'SOP Tim Humas';
+    }
+    if (typeof db !== 'undefined' && Array.isArray(db.masterData)) {
+        const customMatch = db.masterData.find(m =>
+            m && m.kategori === 'RepoSubfolder' &&
+            String(m.nilai || m.nama || '').trim().toLowerCase() === cLower
+        );
+        if (customMatch && customMatch.kode && REPO_PARENT_CONFIG[String(customMatch.kode).trim()]) {
+            return String(customMatch.kode).trim();
+        }
+    }
+    return null;
+}
+window.getRepoParentFolderForCategory = getRepoParentFolderForCategory;
 
 // Normalisasi kategori agar kontak media, humas, dan protokoler bersatu ke 'Kontak Partner'
+// dan kategori SK Humas / SOP Tim Humas (beserta subfolder tahunnya) tetap terjaga utuh
 function normalizeRepoCategory(cat) {
     if (!cat) return 'Dokumen lainnya';
-    const cLower = String(cat).toLowerCase().trim();
+    const cTrim = String(cat).trim();
+    const cLower = cTrim.toLowerCase();
     if (
-        cat === 'Kontak Partner' ||
-        cat === 'Daftar Kontak Media/Wartawan' ||
-        cat === 'Daftar Kontak Humas Instansi' ||
-        cat === 'Daftar Kontak Protokoler Instansi' ||
+        cTrim === 'Kontak Partner' ||
+        cTrim === 'Daftar Kontak Media/Wartawan' ||
+        cTrim === 'Daftar Kontak Humas Instansi' ||
+        cTrim === 'Daftar Kontak Protokoler Instansi' ||
         cLower.includes('kontak media') ||
         cLower.includes('kontak humas') ||
         cLower.includes('kontak protokol') ||
@@ -11546,11 +11607,146 @@ function normalizeRepoCategory(cat) {
     ) {
         return 'Kontak Partner';
     }
+    if (cLower === 'sk humas') return 'SK Humas';
+    if (cLower.startsWith('sk humas ')) return `SK Humas ${cTrim.slice(8).trim()}`;
+    if (cLower === 'sop tim humas') return 'SOP Tim Humas';
+    if (cLower.startsWith('sop tim humas ')) return `SOP Tim Humas ${cTrim.slice(13).trim()}`;
+    if (typeof db !== 'undefined' && Array.isArray(db.masterData)) {
+        const customSub = db.masterData.find(m =>
+            m && m.kategori === 'RepoSubfolder' &&
+            String(m.nilai || m.nama || '').trim().toLowerCase() === cLower
+        );
+        if (customSub) {
+            return String(customSub.nilai || customSub.nama).trim();
+        }
+    }
     if (cLower.includes('pedoman') || cLower.includes('juknis') || cLower.includes('sop')) return 'Pedoman';
     if (cLower.includes('template') || cLower.includes('desain')) return 'Template';
     if (cLower.includes('surat masuk')) return 'Surat Masuk Humas';
     if (cLower.includes('surat keluar')) return 'Surat Keluar Humas';
-    return cat;
+    return cTrim;
+}
+
+function getRepoSubfolders(parentId) {
+    const cfg = REPO_PARENT_CONFIG[parentId];
+    if (!cfg) return [];
+
+    const map = new Map();
+    cfg.defaultSubfolders.forEach(def => {
+        map.set(def.name.toLowerCase(), {
+            id: def.name,
+            name: def.name,
+            parentId,
+            desc: def.desc,
+            isDefault: true,
+            isCustom: false,
+            masterId: null
+        });
+    });
+
+    if (typeof db !== 'undefined' && Array.isArray(db.masterData)) {
+        db.masterData.forEach(m => {
+            if (!m || m.kategori !== 'RepoSubfolder') return;
+            if (String(m.kode || '').trim() !== parentId) return;
+            const folderName = String(m.nilai || m.nama || '').trim();
+            if (!folderName) return;
+            const key = folderName.toLowerCase();
+            if (!map.has(key)) {
+                map.set(key, {
+                    id: folderName,
+                    name: folderName,
+                    parentId,
+                    desc: String(m.keterangan || '').trim() || `Kumpulan dokumen dan arsip ${folderName}.`,
+                    isDefault: false,
+                    isCustom: true,
+                    masterId: m.id
+                });
+            }
+        });
+    }
+
+    if (typeof db !== 'undefined' && Array.isArray(db.repository)) {
+        db.repository.forEach(doc => {
+            if (!doc || (window.isUserGuideDoc && window.isUserGuideDoc(doc))) return;
+            const normCat = normalizeRepoCategory(doc.kategori);
+            if (normCat === parentId) return;
+            if (getRepoParentFolderForCategory(normCat) === parentId) {
+                const key = normCat.toLowerCase();
+                if (!map.has(key)) {
+                    map.set(key, {
+                        id: normCat,
+                        name: normCat,
+                        parentId,
+                        desc: `Kumpulan dokumen dan arsip ${normCat}.`,
+                        isDefault: false,
+                        isCustom: false,
+                        masterId: null
+                    });
+                }
+            }
+        });
+    }
+
+    const extractYear = (name) => {
+        const match = String(name).match(/\b(19\d{2}|20\d{2})\b/);
+        return match ? Number(match[1]) : null;
+    };
+
+    return Array.from(map.values()).sort((a, b) => {
+        const yA = extractYear(a.name);
+        const yB = extractYear(b.name);
+        if (yA !== null && yB !== null && yA !== yB) return yA - yB;
+        if (yA !== null && yB === null) return -1;
+        if (yA === null && yB !== null) return 1;
+        return a.name.localeCompare(b.name, 'id', { numeric: true, sensitivity: 'base' });
+    });
+}
+window.getRepoSubfolders = getRepoSubfolders;
+
+function getRepoModalCategoryGroups() {
+    return {
+        standard: [
+            { id: 'Pedoman', label: 'Pedoman & Juknis' },
+            { id: 'Template', label: 'Template Desain' },
+            { id: 'Surat Masuk Humas', label: 'Surat Masuk Humas' },
+            { id: 'Surat Keluar Humas', label: 'Surat Keluar Humas' },
+            { id: 'Kontak Partner', label: 'Kontak Partner' },
+            { id: 'Dokumen lainnya', label: 'Dokumen lainnya' }
+        ],
+        parents: [
+            { id: 'SK Humas', label: 'SK Humas', subfolders: getRepoSubfolders('SK Humas') },
+            { id: 'SOP Tim Humas', label: 'SOP Tim Humas', subfolders: getRepoSubfolders('SOP Tim Humas') }
+        ]
+    };
+}
+window.getRepoModalCategoryGroups = getRepoModalCategoryGroups;
+
+function buildRepoCategoryFilterOptionsHtml(selectedVal = '') {
+    const groups = getRepoModalCategoryGroups();
+    const knownVals = new Set([
+        '',
+        ...groups.standard.map(c => c.id),
+        ...groups.parents.map(p => p.id),
+        ...groups.parents.flatMap(p => (p.subfolders || []).map(s => s.id))
+    ]);
+
+    let html = `<option value="">Semua Folder / Kategori</option>`;
+    groups.standard.forEach(c => {
+        const label = c.id === 'Surat Masuk Humas' ? 'Surat Masuk' : (c.id === 'Surat Keluar Humas' ? 'Surat Keluar' : (c.id === 'Dokumen lainnya' ? 'Dokumen Lainnya' : c.label));
+        html += `<option value="${escapeHtml(c.id)}" ${selectedVal === c.id ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    });
+    groups.parents.forEach(p => {
+        html += `<optgroup label="${escapeHtml(p.label)}">`;
+        html += `<option value="${escapeHtml(p.id)}" ${selectedVal === p.id ? 'selected' : ''}>Semua ${escapeHtml(p.label)}</option>`;
+        (p.subfolders || []).forEach(sub => {
+            html += `<option value="${escapeHtml(sub.id)}" ${selectedVal === sub.id ? 'selected' : ''}>${escapeHtml(sub.name)}</option>`;
+        });
+        html += `</optgroup>`;
+    });
+    if (selectedVal && !knownVals.has(selectedVal)) {
+        html += `<option value="${escapeHtml(selectedVal)}" selected>${escapeHtml(selectedVal)}</option>`;
+    }
+    return html;
 }
 
 const REPO_FOLDER_DEFINITIONS = [
@@ -11613,11 +11809,48 @@ const REPO_FOLDER_DEFINITIONS = [
         bgBox: 'bg-slate-100 dark:bg-slate-750 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700',
         badge: 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600',
         desc: 'Katalog arsip pendukung, dokumentasi kegiatan, referensi kehumasan umum, dan dokumen tambahan lainnya.'
+    },
+    {
+        id: 'SK Humas',
+        name: 'SK Humas',
+        subtitle: 'Arsip SK Tim Humas per Tahun',
+        icon: 'fa-file-signature',
+        color: 'emerald',
+        hasSubfolders: true,
+        bgBox: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/80',
+        badge: 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700',
+        desc: 'Kumpulan Surat Keputusan (SK) Tim Humas BPS Kalbar yang terorganisir dalam folder tahunan (2026, 2027, dan seterusnya).'
+    },
+    {
+        id: 'SOP Tim Humas',
+        name: 'SOP Tim Humas',
+        subtitle: 'Dokumen SOP Tim Humas per Tahun',
+        icon: 'fa-clipboard-check',
+        color: 'purple',
+        hasSubfolders: true,
+        bgBox: 'bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800/80',
+        badge: 'bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-700',
+        desc: 'Kumpulan dokumen Standar Operasional Prosedur (SOP) Tim Humas BPS Kalbar berdasarkan tahun (2026, 2027, dan seterusnya).'
     }
 ];
 
 function getCategoryColor(rawCat) {
     const cat = normalizeRepoCategory(rawCat);
+    const parentCat = getRepoParentFolderForCategory(cat);
+    if (cat === 'SK Humas' || parentCat === 'SK Humas') {
+        return {
+            bg: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+            icon: 'fa-file-signature text-emerald-500',
+            label: cat
+        };
+    }
+    if (cat === 'SOP Tim Humas' || parentCat === 'SOP Tim Humas') {
+        return {
+            bg: 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800',
+            icon: 'fa-clipboard-check text-purple-500',
+            label: cat
+        };
+    }
     switch (cat) {
         case 'Pedoman':
             return {
@@ -11661,6 +11894,7 @@ function getCategoryColor(rawCat) {
 function renderRepository(container) {
     const isKepala = currentUser && currentUser.role === 'kepala';
     const canManage = !isKepala && (isUserAdminOrKetua() || (currentUser && currentUser.role === 'tim'));
+    const currentFilterSelection = repoActiveFolder || repoParentFolder || repoCategoryFilter || '';
 
     container.innerHTML = `
         <div class="mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 animate-fade-in">
@@ -11700,13 +11934,7 @@ function renderRepository(container) {
                     </div>
                     <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
                         <select id="repo-category-select" onchange="handleRepoCategoryFilter(this.value)" class="flex-1 sm:flex-none px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-700 dark:text-slate-200 font-bold focus:outline-none focus:border-indigo-500">
-                            <option value="">Semua Folder / Kategori</option>
-                            <option value="Pedoman" ${repoCategoryFilter === 'Pedoman' ? 'selected' : ''}>Pedoman & Juknis</option>
-                            <option value="Template" ${repoCategoryFilter === 'Template' ? 'selected' : ''}>Template Desain</option>
-                            <option value="Surat Masuk Humas" ${repoCategoryFilter === 'Surat Masuk Humas' ? 'selected' : ''}>Surat Masuk</option>
-                            <option value="Surat Keluar Humas" ${repoCategoryFilter === 'Surat Keluar Humas' ? 'selected' : ''}>Surat Keluar</option>
-                            <option value="Kontak Partner" ${repoCategoryFilter === 'Kontak Partner' ? 'selected' : ''}>Kontak Partner</option>
-                            <option value="Dokumen lainnya" ${repoCategoryFilter === 'Dokumen lainnya' ? 'selected' : ''}>Dokumen Lainnya</option>
+                            ${buildRepoCategoryFilterOptionsHtml(currentFilterSelection)}
                         </select>
                         <select id="repo-status-select" onchange="handleRepoStatusFilter(this.value)" class="px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-700 dark:text-slate-200 font-bold focus:outline-none focus:border-indigo-500">
                             <option value="">Semua Status</option>
@@ -11773,6 +12001,12 @@ function drawRepositoryContent() {
 
     // Sinkronkan kontrol toolbar sesuai folder aktif (Kontak Partner vs Dokumen lainnya)
     const isKontakFolder = repoActiveFolder === 'Kontak Partner';
+    const catSelectEl = document.getElementById('repo-category-select');
+    if (catSelectEl) {
+        const selectedFilterVal = repoActiveFolder || repoParentFolder || repoCategoryFilter || '';
+        catSelectEl.innerHTML = buildRepoCategoryFilterOptionsHtml(selectedFilterVal);
+    }
+
     const topAddBtn = document.getElementById('repo-top-add-btn');
     if (topAddBtn) {
         if (isKontakFolder) {
@@ -11800,12 +12034,12 @@ function drawRepositoryContent() {
     const modeTableBtn = document.getElementById('repo-mode-table-btn');
     const activeBtnCls = 'bg-white dark:bg-slate-800 text-indigo-650 dark:text-indigo-400 shadow-xs';
     const inactiveBtnCls = 'text-slate-500 dark:text-slate-400 hover:text-slate-700';
-    const isFolderRoot = repoActiveFolder === null && !repoSearch.trim() && !repoCategoryFilter && !repoStatusFilter;
+    const isFolderBrowserView = repoActiveFolder === null && !repoSearch.trim() && !repoStatusFilter && (!repoCategoryFilter || isRepoParentFolder(repoCategoryFilter));
     const effectiveMode = (isKontakFolder && isKontakMobileViewport()) ? 'grid' : repoViewMode;
     if (modeFolderBtn && modeGridBtn && modeTableBtn) {
-        modeFolderBtn.className = `px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${isFolderRoot ? activeBtnCls : inactiveBtnCls}`;
-        modeGridBtn.className = `px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${!isFolderRoot && effectiveMode === 'grid' ? activeBtnCls : inactiveBtnCls}`;
-        modeTableBtn.className = `hidden md:flex px-3 py-1.5 rounded-lg text-xs font-bold transition-all items-center gap-1.5 ${!isFolderRoot && effectiveMode === 'table' ? activeBtnCls : inactiveBtnCls}`;
+        modeFolderBtn.className = `px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${isFolderBrowserView ? activeBtnCls : inactiveBtnCls}`;
+        modeGridBtn.className = `px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${!isFolderBrowserView && effectiveMode === 'grid' ? activeBtnCls : inactiveBtnCls}`;
+        modeTableBtn.className = `hidden md:flex px-3 py-1.5 rounded-lg text-xs font-bold transition-all items-center gap-1.5 ${!isFolderBrowserView && effectiveMode === 'table' ? activeBtnCls : inactiveBtnCls}`;
     }
 
     if (kpiContainer) {
@@ -11847,16 +12081,115 @@ function drawRepositoryContent() {
         return;
     }
 
+    // TAMPILAN SUBFOLDER DI DALAM FOLDER UTAMA (SK Humas / SOP Tim Humas)
+    if (repoParentFolder && isRepoParentFolder(repoParentFolder) && repoActiveFolder === null && !repoSearch.trim() && !repoStatusFilter) {
+        if (pagination) pagination.innerHTML = '';
+        const parentCfg = REPO_PARENT_CONFIG[repoParentFolder];
+        const subfolders = getRepoSubfolders(repoParentFolder);
+        const parentDocs = items.filter(it => it.kategori === repoParentFolder || getRepoParentFolderForCategory(it.kategori) === repoParentFolder);
+        const directParentDocs = items.filter(it => it.kategori === repoParentFolder);
+
+        contentArea.innerHTML = `
+            <div class="space-y-6 animate-fade-in">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900/70 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs">
+                    <div class="flex items-center gap-3 flex-wrap">
+                        <button onclick="openRepoFolder(null)" class="btn-secondary px-3.5 py-2 text-xs font-bold flex items-center gap-2 hover:bg-slate-200 dark:hover:bg-slate-700 shadow-xs shrink-0">
+                            <i class="fa-solid fa-arrow-left"></i> Semua Folder
+                        </button>
+                        <div class="h-6 w-px bg-slate-300 dark:bg-slate-700 hidden sm:block"></div>
+                        <div class="flex items-center gap-2 text-xs flex-wrap">
+                            <button onclick="openRepoFolder(null)" class="text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors font-semibold hidden sm:inline">Pusat Dokumen</button>
+                            <span class="text-slate-400 hidden sm:inline">/</span>
+                            <span class="font-extrabold text-slate-800 dark:text-white flex items-center gap-1.5">
+                                <i class="fa-solid ${parentCfg.icon} text-${parentCfg.color}-500"></i> ${escapeHtml(parentCfg.name)}
+                            </span>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black ${parentCfg.badge} border">
+                                ${subfolders.length} Folder &bull; ${parentDocs.length} Dokumen
+                            </span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                        ${canManage ? `
+                            <button onclick="openAddRepoSubfolderModal(decodeURIComponent('${encodeURIComponent(repoParentFolder)}'))" class="btn-primary px-4 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-xs">
+                                <i class="fa-solid fa-folder-plus"></i> Tambah Folder
+                            </button>
+                        ` : ''}
+                    </div>
+                </div>
+
+                <!-- Grid Kartu Subfolder Tahun / Kustom -->
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    ${subfolders.map(sub => {
+                        const subCount = items.filter(it => it.kategori === sub.id).length;
+                        const yearMatch = String(sub.name).match(/\b(19\d{2}|20\d{2})\b/);
+                        const subSubtitle = sub.isCustom
+                            ? (yearMatch ? `Folder Tahun ${yearMatch[1]} (Tambahan)` : 'Folder Tambahan')
+                            : (yearMatch ? `Arsip Tahun ${yearMatch[1]}` : parentCfg.subtitle);
+                        return `
+                            <div onclick="openRepoFolder(decodeURIComponent('${encodeURIComponent(sub.id)}'))" class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-205 dark:border-slate-705 p-6 shadow-xs hover:shadow-lg hover:border-indigo-400 dark:hover:border-indigo-500 transition-all duration-200 cursor-pointer group flex flex-col justify-between relative overflow-hidden">
+                                <div class="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-slate-100/50 dark:from-slate-700/20 to-transparent rounded-bl-full pointer-events-none group-hover:scale-125 transition-transform duration-300"></div>
+                                <div>
+                                    <div class="flex items-start justify-between mb-4 gap-2">
+                                        <div class="w-13 h-13 rounded-2xl ${parentCfg.bgBox} border flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shadow-xs">
+                                            <i class="fa-solid fa-folder-closed group-hover:hidden"></i>
+                                            <i class="fa-solid fa-folder-open hidden group-hover:inline-block"></i>
+                                        </div>
+                                        <div class="flex items-center gap-1.5 relative z-10">
+                                            <span class="px-3 py-1 rounded-full text-xs font-extrabold ${parentCfg.badge} border shadow-xs">
+                                                ${subCount} Dokumen
+                                            </span>
+                                            ${canManage && sub.isCustom ? `
+                                                <button type="button" onclick="event.stopPropagation(); confirmDeleteRepoSubfolder('${encodeURIComponent(sub.id)}', decodeURIComponent('${encodeURIComponent(repoParentFolder)}'))" title="Hapus Folder" class="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 flex items-center justify-center text-xs transition-all">
+                                                    <i class="fa-solid fa-trash-can"></i>
+                                                </button>
+                                            ` : ''}
+                                        </div>
+                                    </div>
+                                    <h4 class="text-base font-black text-slate-800 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                        ${escapeHtml(sub.name)}
+                                    </h4>
+                                    <p class="text-[11px] font-bold text-indigo-500/80 dark:text-indigo-400/80 mt-0.5">
+                                        ${escapeHtml(subSubtitle)}
+                                    </p>
+                                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 line-clamp-2 leading-relaxed">
+                                        ${escapeHtml(sub.desc)}
+                                    </p>
+                                </div>
+                                <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-700/80 flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-400 group-hover:translate-x-1 transition-transform">
+                                    <span class="flex items-center gap-1.5"><i class="fa-regular fa-folder-open text-xs"></i> Buka Folder</span>
+                                    <i class="fa-solid fa-arrow-right text-[11px]"></i>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+
+                ${directParentDocs.length > 0 ? `
+                    <div class="bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="text-xs text-amber-800 dark:text-amber-200">
+                            <span class="font-bold"><i class="fa-solid fa-circle-info mr-1.5"></i>Terdapat ${directParentDocs.length} dokumen</span> yang tersimpan langsung di kategori <strong>${escapeHtml(repoParentFolder)}</strong> (belum masuk folder tahun).
+                        </div>
+                        <button onclick="openRepoFolder(decodeURIComponent('${encodeURIComponent(repoParentFolder)}'), true)" class="btn-secondary px-3.5 py-1.5 text-xs font-bold shrink-0">
+                            Lihat Dokumen
+                        </button>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+        return;
+    }
+
     // TAMPILAN AWAL: FOLDER KATEGORI
     // Jika tidak ada folder yang sedang dibuka dan pengguna tidak sedang melakukan pencarian bebas atau filter spesifik
-    if (repoActiveFolder === null && !repoSearch.trim() && !repoCategoryFilter && !repoStatusFilter) {
+    if (repoParentFolder === null && repoActiveFolder === null && !repoSearch.trim() && !repoCategoryFilter && !repoStatusFilter) {
         if (pagination) pagination.innerHTML = '';
         
-        // Buat daftar kategori folder (termasuk folder dinamis jika ada kategori di luar standar)
+        // Buat daftar kategori folder (termasuk folder dinamis jika ada kategori di luar standar dan di luar subfolder parent)
         const folderDefs = [...REPO_FOLDER_DEFINITIONS];
         const knownIds = new Set(folderDefs.map(f => f.id));
         items.forEach(it => {
             const cat = it.kategori || 'Dokumen lainnya';
+            if (getRepoParentFolderForCategory(cat)) return;
             if (!knownIds.has(cat)) {
                 knownIds.add(cat);
                 folderDefs.push({
@@ -11898,29 +12231,42 @@ function drawRepositoryContent() {
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                     ${folderDefs.map(f => {
                         const isKontakDef = f.id === 'Kontak Partner';
-                        const count = isKontakDef ? kontakPartnerCount : items.filter(it => it.kategori === f.id).length;
+                        const isParentDef = Boolean(f.hasSubfolders && isRepoParentFolder(f.id));
+                        const subfolders = isParentDef ? getRepoSubfolders(f.id) : [];
+                        const count = isKontakDef
+                            ? kontakPartnerCount
+                            : (isParentDef
+                                ? items.filter(it => it.kategori === f.id || getRepoParentFolderForCategory(it.kategori) === f.id).length
+                                : items.filter(it => it.kategori === f.id).length);
                         const countUnit = isKontakDef ? 'Kontak' : 'Dokumen';
                         return `
-                            <div onclick="openRepoFolder('${f.id}')" class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-205 dark:border-slate-705 p-6 shadow-xs hover:shadow-lg hover:border-indigo-400 dark:hover:border-indigo-500 transition-all duration-200 cursor-pointer group flex flex-col justify-between relative overflow-hidden">
+                            <div onclick="openRepoFolder(decodeURIComponent('${encodeURIComponent(f.id)}'))" class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-205 dark:border-slate-705 p-6 shadow-xs hover:shadow-lg hover:border-indigo-400 dark:hover:border-indigo-500 transition-all duration-200 cursor-pointer group flex flex-col justify-between relative overflow-hidden">
                                 <div class="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-slate-100/50 dark:from-slate-700/20 to-transparent rounded-bl-full pointer-events-none group-hover:scale-125 transition-transform duration-300"></div>
                                 <div>
-                                    <div class="flex items-start justify-between mb-4">
+                                    <div class="flex items-start justify-between mb-4 gap-2">
                                         <div class="w-13 h-13 rounded-2xl ${f.bgBox} border flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shadow-xs">
                                             <i class="fa-solid fa-folder-closed group-hover:hidden"></i>
                                             <i class="fa-solid fa-folder-open hidden group-hover:inline-block"></i>
                                         </div>
-                                        <span class="px-3 py-1 rounded-full text-xs font-extrabold ${f.badge} border shadow-xs">
-                                            ${count} ${countUnit}
-                                        </span>
+                                        <div class="flex flex-col items-end gap-1">
+                                            <span class="px-3 py-1 rounded-full text-xs font-extrabold ${f.badge} border shadow-xs">
+                                                ${count} ${countUnit}
+                                            </span>
+                                            ${isParentDef ? `
+                                                <span class="text-[10px] font-bold text-slate-400 dark:text-slate-400">
+                                                    ${subfolders.length} Folder Tahun
+                                                </span>
+                                            ` : ''}
+                                        </div>
                                     </div>
                                     <h4 class="text-base font-black text-slate-800 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                                        ${f.name}
+                                        ${escapeHtml(f.name)}
                                     </h4>
                                     <p class="text-[11px] font-bold text-indigo-500/80 dark:text-indigo-400/80 mt-0.5">
-                                        ${f.subtitle}
+                                        ${escapeHtml(f.subtitle)}
                                     </p>
                                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 line-clamp-2 leading-relaxed">
-                                        ${f.desc}
+                                        ${escapeHtml(f.desc)}
                                     </p>
                                 </div>
                                 <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-700/80 flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-400 group-hover:translate-x-1 transition-transform">
@@ -11937,11 +12283,17 @@ function drawRepositoryContent() {
     }
 
     // TAMPILAN DALAM FOLDER ATAU PENCARIAN
-    // Terapkan filter folder aktif
+    // Terapkan filter folder aktif / parent folder
     if (repoActiveFolder) {
         items = items.filter(i => i.kategori === repoActiveFolder);
+    } else if (repoParentFolder && isRepoParentFolder(repoParentFolder)) {
+        items = items.filter(i => i.kategori === repoParentFolder || getRepoParentFolderForCategory(i.kategori) === repoParentFolder);
     } else if (repoCategoryFilter) {
-        items = items.filter(i => i.kategori === repoCategoryFilter);
+        if (isRepoParentFolder(repoCategoryFilter)) {
+            items = items.filter(i => i.kategori === repoCategoryFilter || getRepoParentFolderForCategory(i.kategori) === repoCategoryFilter);
+        } else {
+            items = items.filter(i => i.kategori === repoCategoryFilter);
+        }
     }
 
     // Terapkan Filter Pencarian
@@ -11980,20 +12332,27 @@ function drawRepositoryContent() {
 
     // Ambil info nama folder aktif untuk breadcrumb
     const currentFolderDef = REPO_FOLDER_DEFINITIONS.find(f => f.id === repoActiveFolder);
-    const folderTitle = currentFolderDef ? currentFolderDef.name : (repoActiveFolder || (repoCategoryFilter ? repoCategoryFilter : 'Semua Dokumen'));
+    const activeParentForFolder = repoActiveFolder ? getRepoParentFolderForCategory(repoActiveFolder) : repoParentFolder;
+    const folderTitle = currentFolderDef ? currentFolderDef.name : (repoActiveFolder || repoParentFolder || (repoCategoryFilter ? repoCategoryFilter : 'Semua Dokumen'));
+    const backTarget = (repoActiveFolder && activeParentForFolder && repoActiveFolder !== activeParentForFolder) ? activeParentForFolder : null;
+    const backLabel = backTarget ? `Kembali ke ${backTarget}` : 'Semua Folder';
 
     const folderHeaderHTML = `
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 bg-slate-50 dark:bg-slate-900/70 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 animate-fade-in shadow-xs">
-            <div class="flex items-center gap-3">
-                <button onclick="openRepoFolder(null)" class="btn-secondary px-3.5 py-2 text-xs font-bold flex items-center gap-2 hover:bg-slate-200 dark:hover:bg-slate-700 shadow-xs shrink-0">
-                    <i class="fa-solid fa-arrow-left"></i> Semua Folder
+            <div class="flex items-center gap-3 flex-wrap">
+                <button onclick="openRepoFolder(${backTarget ? `decodeURIComponent('${encodeURIComponent(backTarget)}')` : 'null'})" class="btn-secondary px-3.5 py-2 text-xs font-bold flex items-center gap-2 hover:bg-slate-200 dark:hover:bg-slate-700 shadow-xs shrink-0">
+                    <i class="fa-solid fa-arrow-left"></i> ${escapeHtml(backLabel)}
                 </button>
                 <div class="h-6 w-px bg-slate-300 dark:bg-slate-700 hidden sm:block"></div>
-                <div class="flex items-center gap-2 text-xs">
-                    <span class="text-slate-400 hidden sm:inline">Pusat Dokumen</span>
+                <div class="flex items-center gap-2 text-xs flex-wrap">
+                    <button onclick="openRepoFolder(null)" class="text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors font-semibold hidden sm:inline">Pusat Dokumen</button>
                     <span class="text-slate-400 hidden sm:inline">/</span>
+                    ${backTarget ? `
+                        <button onclick="openRepoFolder(decodeURIComponent('${encodeURIComponent(backTarget)}'))" class="text-slate-500 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors font-bold hidden sm:inline">${escapeHtml(backTarget)}</button>
+                        <span class="text-slate-400 hidden sm:inline">/</span>
+                    ` : ''}
                     <span class="font-extrabold text-slate-800 dark:text-white flex items-center gap-1.5 truncate">
-                        <i class="fa-solid fa-folder-open text-amber-500"></i> ${folderTitle}
+                        <i class="fa-solid fa-folder-open text-amber-500"></i> ${escapeHtml(folderTitle)}
                     </span>
                     <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 dark:bg-indigo-950 text-indigo-650 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800">
                         ${totalFiltered} Dokumen
@@ -12018,10 +12377,10 @@ function drawRepositoryContent() {
                     <i class="fa-solid fa-folder-open"></i>
                 </div>
                 <h3 class="text-sm font-bold text-slate-700 dark:text-slate-200">Belum ada dokumen dalam folder ini</h3>
-                <p class="text-xs text-slate-400 mt-1 max-w-sm mx-auto">Gunakan tombol Tambah Dokumen untuk mengunggah berkas baru ke dalam folder ${folderTitle}.</p>
+                <p class="text-xs text-slate-400 mt-1 max-w-sm mx-auto">Gunakan tombol Tambah Dokumen untuk mengunggah berkas baru ke dalam folder ${escapeHtml(folderTitle)}.</p>
                 <div class="flex items-center justify-center gap-2 mt-5">
-                    <button onclick="openRepoFolder(null)" class="btn-secondary py-2 px-4 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
-                        <i class="fa-solid fa-arrow-left"></i> Kembali ke Folder
+                    <button onclick="openRepoFolder(${backTarget ? `decodeURIComponent('${encodeURIComponent(backTarget)}')` : 'null'})" class="btn-secondary py-2 px-4 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
+                        <i class="fa-solid fa-arrow-left"></i> ${escapeHtml(backTarget ? `Kembali ke ${backTarget}` : 'Kembali ke Folder')}
                     </button>
                     ${canManage ? `
                         <button onclick="openModal('repository')" class="btn-primary py-2 px-4 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
@@ -12208,10 +12567,27 @@ function drawRepositoryContent() {
     }
 }
 
-window.openRepoFolder = function(folderId) {
-    repoActiveFolder = folderId;
-    window.repoActiveFolder = folderId;
-    repoCategoryFilter = folderId || '';
+window.openRepoFolder = function(folderId, forceList = false) {
+    if (!folderId) {
+        repoParentFolder = null;
+        window.repoParentFolder = null;
+        repoActiveFolder = null;
+        window.repoActiveFolder = null;
+        repoCategoryFilter = '';
+    } else if (isRepoParentFolder(folderId) && !forceList) {
+        repoParentFolder = folderId;
+        window.repoParentFolder = folderId;
+        repoActiveFolder = null;
+        window.repoActiveFolder = null;
+        repoCategoryFilter = folderId;
+    } else {
+        const parentOfFolder = getRepoParentFolderForCategory(folderId);
+        repoParentFolder = parentOfFolder || null;
+        window.repoParentFolder = repoParentFolder;
+        repoActiveFolder = folderId;
+        window.repoActiveFolder = folderId;
+        repoCategoryFilter = folderId;
+    }
     repoPage = 1;
     const catSelect = document.getElementById('repo-category-select');
     if (catSelect) catSelect.value = folderId || '';
@@ -12226,8 +12602,22 @@ window.handleRepoSearch = function(val) {
 
 window.handleRepoCategoryFilter = function(val) {
     repoCategoryFilter = val;
-    repoActiveFolder = val || null;
-    window.repoActiveFolder = val || null;
+    if (!val) {
+        repoParentFolder = null;
+        window.repoParentFolder = null;
+        repoActiveFolder = null;
+        window.repoActiveFolder = null;
+    } else if (isRepoParentFolder(val)) {
+        repoParentFolder = val;
+        window.repoParentFolder = val;
+        repoActiveFolder = null;
+        window.repoActiveFolder = null;
+    } else {
+        repoParentFolder = getRepoParentFolderForCategory(val);
+        window.repoParentFolder = repoParentFolder;
+        repoActiveFolder = val;
+        window.repoActiveFolder = val;
+    }
     repoPage = 1;
     drawRepositoryContent();
 };
@@ -12242,6 +12632,8 @@ window.resetRepoFilters = function() {
     repoSearch = '';
     repoCategoryFilter = '';
     repoStatusFilter = '';
+    repoParentFolder = null;
+    window.repoParentFolder = null;
     repoActiveFolder = null;
     window.repoActiveFolder = null;
     repoPage = 1;
@@ -12256,12 +12648,241 @@ window.resetRepoFilters = function() {
 
 window.setRepoViewMode = function(mode) {
     repoViewMode = mode;
-    // Jika sedang di root tampilan folder, membuka mode grid/tabel tetap membuka folder aktif atau semua
+    // Jika sedang di tampilan browser folder, membuka mode grid/tabel membuka folder aktif / subfolder pertama
     if (repoActiveFolder === null && !repoSearch) {
-        repoActiveFolder = 'Pedoman'; // atau buka folder pertama
-        window.repoActiveFolder = 'Pedoman';
+        if (repoParentFolder && isRepoParentFolder(repoParentFolder)) {
+            const subs = getRepoSubfolders(repoParentFolder);
+            repoActiveFolder = subs.length > 0 ? subs[0].id : repoParentFolder;
+        } else {
+            repoActiveFolder = 'Pedoman';
+        }
+        window.repoActiveFolder = repoActiveFolder;
     }
     drawRepositoryContent();
+};
+
+function resolveSubfolderTargetName(rawInput, parentId) {
+    const cleaned = String(rawInput || '').trim().replace(/\s+/g, ' ');
+    if (!cleaned) return '';
+    if (/^\d{4}$/.test(cleaned)) {
+        return `${parentId} ${cleaned}`;
+    }
+    return cleaned;
+}
+
+window.openAddRepoSubfolderModal = function(parentId) {
+    if (!isRepoParentFolder(parentId)) return;
+    document.getElementById('repo-subfolder-modal')?.remove();
+
+    const parentCfg = REPO_PARENT_CONFIG[parentId];
+    const existingSubs = getRepoSubfolders(parentId);
+    const years = existingSubs
+        .map(s => {
+            const m = String(s.name).match(/\b(20\d{2})\b/);
+            return m ? Number(m[1]) : null;
+        })
+        .filter(Boolean);
+    const suggestedYear = years.length > 0 ? Math.max(...years) + 1 : 2028;
+
+    const modal = document.createElement('div');
+    modal.id = 'repo-subfolder-modal';
+    modal.className = 'modal';
+    modal.innerHTML = `
+        <div class="modal-content p-6 shadow-2xl border border-slate-100 dark:border-slate-700 max-w-md w-full">
+            <div class="flex justify-between items-center mb-5 border-b border-slate-100 dark:border-slate-700 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl ${parentCfg.bgBox} border flex items-center justify-center">
+                        <i class="fa-solid fa-folder-plus"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                            Tambah Folder di ${escapeHtml(parentCfg.name)}
+                        </h3>
+                        <p class="text-[11px] text-slate-400">Buat folder tahun baru atau folder arsip tambahan</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeAddRepoSubfolderModal()" class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-650 hover:bg-slate-50 dark:hover:bg-slate-750 transition-all">
+                    <i class="fa-solid fa-times text-lg"></i>
+                </button>
+            </div>
+
+            <div id="repo-subfolder-error" class="hidden mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                <i class="fa-solid fa-circle-exclamation shrink-0"></i>
+                <span id="repo-subfolder-error-text"></span>
+            </div>
+
+            <form onsubmit="submitAddRepoSubfolder(event, decodeURIComponent('${encodeURIComponent(parentId)}'))" class="space-y-4 text-slate-700 dark:text-slate-300">
+                <div>
+                    <label for="repo_subfolder_name" class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+                        Tahun atau Nama Folder <span class="text-rose-500">*</span>
+                    </label>
+                    <input type="text" id="repo_subfolder_name" maxlength="80" oninput="updateRepoSubfolderPreview(decodeURIComponent('${encodeURIComponent(parentId)}'))"
+                        class="w-full px-4 py-2.5 bg-white dark:bg-slate-750 border border-slate-205 dark:border-slate-600 rounded-xl text-xs font-bold text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500"
+                        placeholder="Contoh: ${suggestedYear} atau ${escapeHtml(parentId)} ${suggestedYear}" required>
+                    <p id="repo-subfolder-preview" class="text-[11px] text-slate-400 dark:text-slate-400 mt-1.5">
+                        Ketik angka tahun (mis. <span class="font-bold">${suggestedYear}</span>) untuk format otomatis <span class="font-bold">${escapeHtml(parentId)} ${suggestedYear}</span>, atau ketik nama folder kustom.
+                    </p>
+                </div>
+
+                <div>
+                    <label for="repo_subfolder_desc" class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+                        Keterangan / Deskripsi Folder
+                    </label>
+                    <textarea id="repo_subfolder_desc" rows="2" maxlength="250"
+                        class="w-full px-4 py-2.5 bg-white dark:bg-slate-750 border border-slate-205 dark:border-slate-600 rounded-xl text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500"
+                        placeholder="Opsional. Contoh: Arsip ${escapeHtml(parentId)} Tahun ${suggestedYear}"></textarea>
+                </div>
+
+                <div class="flex gap-3 mt-6 pt-4 border-t border-slate-100 dark:border-slate-700">
+                    <button type="submit" id="repo-subfolder-submit-btn" class="btn-primary flex-1 py-2.5 text-xs font-bold uppercase tracking-wider flex justify-center items-center gap-2">
+                        <i class="fa-solid fa-folder-plus"></i> <span>Buat Folder</span>
+                    </button>
+                    <button type="button" onclick="closeAddRepoSubfolderModal()" class="btn-secondary flex-1 py-2.5 text-xs font-bold uppercase tracking-wider">
+                        Batal
+                    </button>
+                </div>
+            </form>
+        </div>
+    `;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeAddRepoSubfolderModal();
+    });
+    setTimeout(() => {
+        document.getElementById('repo_subfolder_name')?.focus();
+    }, 30);
+};
+
+window.closeAddRepoSubfolderModal = function() {
+    document.getElementById('repo-subfolder-modal')?.remove();
+};
+
+window.updateRepoSubfolderPreview = function(parentId) {
+    const previewEl = document.getElementById('repo-subfolder-preview');
+    const raw = document.getElementById('repo_subfolder_name')?.value || '';
+    if (!previewEl) return;
+    const resolved = resolveSubfolderTargetName(raw, parentId);
+    if (!resolved) {
+        previewEl.innerHTML = `Ketik angka tahun (mis. <span class="font-bold">2028</span>) untuk format otomatis <span class="font-bold">${escapeHtml(parentId)} 2028</span>, atau ketik nama folder kustom.`;
+        return;
+    }
+    previewEl.innerHTML = `<i class="fa-solid fa-folder text-amber-500 mr-1"></i> Nama folder yang akan dibuat: <span class="font-bold text-indigo-600 dark:text-indigo-400">${escapeHtml(resolved)}</span>`;
+};
+
+window.submitAddRepoSubfolder = function(event, parentId) {
+    event.preventDefault();
+    if (!isRepoParentFolder(parentId)) return;
+
+    const errBox = document.getElementById('repo-subfolder-error');
+    const errText = document.getElementById('repo-subfolder-error-text');
+    const showErr = (msg) => {
+        if (errText) errText.textContent = msg;
+        if (errBox) errBox.classList.remove('hidden');
+        showToast(msg, 'error');
+    };
+    if (errBox) errBox.classList.add('hidden');
+
+    const rawName = document.getElementById('repo_subfolder_name')?.value || '';
+    const folderName = resolveSubfolderTargetName(rawName, parentId);
+    const desc = (document.getElementById('repo_subfolder_desc')?.value || '').trim();
+
+    if (!folderName) {
+        showErr('Nama folder wajib diisi.');
+        return;
+    }
+    if (/[<>]/.test(folderName)) {
+        showErr('Nama folder tidak boleh mengandung karakter < atau >.');
+        return;
+    }
+
+    const groups = getRepoModalCategoryGroups();
+    const takenNames = new Set([
+        ...groups.standard.map(c => c.id.toLowerCase()),
+        ...groups.parents.map(p => p.id.toLowerCase()),
+        ...groups.parents.flatMap(p => (p.subfolders || []).map(s => s.name.toLowerCase()))
+    ]);
+
+    if (takenNames.has(folderName.toLowerCase())) {
+        showErr(`Folder "${folderName}" sudah tersedia.`);
+        return;
+    }
+
+    const record = {
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        kategori: 'RepoSubfolder',
+        kode: parentId,
+        nilai: folderName,
+        nama: folderName,
+        keterangan: desc || `Kumpulan dokumen dan arsip ${folderName}.`
+    };
+
+    if (typeof sendDataToServer === 'function') {
+        sendDataToServer('add', 'master_data', record).catch(err => {
+            console.error('Subfolder sync error:', err);
+        });
+    } else {
+        db.masterData = Array.isArray(db.masterData) ? db.masterData : [];
+        db.masterData.push(record);
+        if (typeof saveLocalFallback === 'function') saveLocalFallback('masterData');
+    }
+
+    if (typeof logActivity === 'function') {
+        logActivity('Tambah Folder Pusat Dokumen', `Menambahkan folder "${folderName}" di dalam ${parentId}.`);
+    }
+
+    closeAddRepoSubfolderModal();
+    showToast(`Folder "${folderName}" berhasil ditambahkan!`, 'success');
+    drawRepositoryContent();
+};
+
+window.confirmDeleteRepoSubfolder = function(encodedFolderName, parentId) {
+    const folderName = encodedFolderName ? decodeURIComponent(encodedFolderName).trim() : '';
+    if (!folderName || !isRepoParentFolder(parentId)) return;
+
+    const customRec = (Array.isArray(db.masterData) ? db.masterData : []).find(m =>
+        m && m.kategori === 'RepoSubfolder' &&
+        String(m.kode || '').trim() === parentId &&
+        String(m.nilai || m.nama || '').trim().toLowerCase() === folderName.toLowerCase()
+    );
+    if (!customRec) {
+        showToast('Folder bawaan tidak dapat dihapus.', 'warning');
+        return;
+    }
+
+    const docsInFolder = (Array.isArray(db.repository) ? db.repository : []).filter(doc =>
+        doc && !(window.isUserGuideDoc && window.isUserGuideDoc(doc)) &&
+        normalizeRepoCategory(doc.kategori).toLowerCase() === folderName.toLowerCase()
+    );
+    if (docsInFolder.length > 0) {
+        showToast(`Folder "${folderName}" masih berisi ${docsInFolder.length} dokumen. Pindahkan atau hapus dokumen terlebih dahulu.`, 'warning', 4500);
+        return;
+    }
+
+    showConfirmModal(
+        `Folder "<strong>${escapeHtml(folderName)}</strong>" di dalam ${escapeHtml(parentId)} akan dihapus. Lanjutkan?`,
+        () => {
+            if (typeof logActivity === 'function') {
+                logActivity('Hapus Folder Pusat Dokumen', `Menghapus folder "${folderName}" dari ${parentId}.`);
+            }
+            if (typeof sendDataToServer === 'function') {
+                sendDataToServer('delete', 'master_data', { id: customRec.id }).catch(err => {
+                    console.error('Delete subfolder sync error:', err);
+                });
+            } else {
+                db.masterData = db.masterData.filter(m => !isSameRecordId(m.id, customRec.id));
+                if (typeof saveLocalFallback === 'function') saveLocalFallback('masterData');
+            }
+            showToast(`Folder "${folderName}" berhasil dihapus.`, 'success');
+            drawRepositoryContent();
+        },
+        {
+            title: 'Hapus Folder Tambahan',
+            confirmText: 'Ya, Hapus',
+            cancelText: 'Batal',
+            type: 'danger',
+            icon: 'fa-trash'
+        }
+    );
 };
 
 window.handleRepoSort = function(field) {

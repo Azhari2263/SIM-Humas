@@ -598,7 +598,7 @@ function applySelectiveBackgroundUpdate(changedTables = []) {
         'assignment': ['assignments', 'contentPlanner', 'rekapRutin', 'adHoc', 'protokoler', 'mc', 'brsRilis', 'hariBesar', 'tickets'],
         'rekap_kegiatan': ['rekapKegiatan', 'assignments', 'contentPlanner', 'rekapRutin', 'adHoc', 'protokoler', 'mc', 'brsRilis', 'hariBesar', 'tickets', 'team'],
         'calendar': ['contentPlanner', 'rekapRutin', 'adHoc', 'protokoler', 'mc', 'brsRilis', 'hariBesar', 'assignments', 'tickets'],
-        'repository': ['repository', 'daftarKontak'],
+        'repository': ['repository', 'daftarKontak', 'masterData'],
         'user_management': ['users'],
         'reset_credentials': ['users'],
         'settings': ['masterData']

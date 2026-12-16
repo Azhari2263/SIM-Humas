@@ -2348,16 +2348,39 @@ function getModalFieldsHTML(type, item) {
         `;
     } else if (type === 'repository') {
         const uList = window.getCentralizedUserList ? window.getCentralizedUserList() : db.team.map(m=>m.nama);
-        const categories = [
-            'Pedoman',
-            'Template',
-            'Surat Masuk Humas',
-            'Surat Keluar Humas',
-            'Kontak Partner',
-            'Dokumen lainnya'
-        ];
-        // Jika sedang berada di dalam folder tertentu, otomatis jadikan kategori folder tersebut sebagai pilihan default
-        const activeCat = item?.kategori || (window.repoActiveFolder || 'Pedoman');
+        const modalGroups = (typeof window.getRepoModalCategoryGroups === 'function')
+            ? window.getRepoModalCategoryGroups()
+            : {
+                standard: [
+                    { id: 'Pedoman', label: 'Pedoman & Juknis' },
+                    { id: 'Template', label: 'Template Desain' },
+                    { id: 'Surat Masuk Humas', label: 'Surat Masuk Humas' },
+                    { id: 'Surat Keluar Humas', label: 'Surat Keluar Humas' },
+                    { id: 'Kontak Partner', label: 'Kontak Partner' },
+                    { id: 'Dokumen lainnya', label: 'Dokumen lainnya' }
+                ],
+                parents: [
+                    { id: 'SK Humas', label: 'SK Humas', subfolders: [{ id: 'SK Humas 2026', name: 'SK Humas 2026' }, { id: 'SK Humas 2027', name: 'SK Humas 2027' }] },
+                    { id: 'SOP Tim Humas', label: 'SOP Tim Humas', subfolders: [{ id: 'SOP Tim Humas 2026', name: 'SOP Tim Humas 2026' }, { id: 'SOP Tim Humas 2027', name: 'SOP Tim Humas 2027' }] }
+                ]
+            };
+
+        let defaultCat = window.repoActiveFolder || '';
+        if (!defaultCat && window.repoParentFolder) {
+            const parentObj = modalGroups.parents.find(p => p.id === window.repoParentFolder);
+            if (parentObj && parentObj.subfolders && parentObj.subfolders.length > 0) {
+                defaultCat = parentObj.subfolders[0].id;
+            }
+        }
+        const activeCat = item?.kategori || defaultCat || 'Pedoman';
+        const allKnownValues = new Set([
+            ...modalGroups.standard.map(c => c.id),
+            ...modalGroups.parents.flatMap(p => (p.subfolders || []).map(s => s.id))
+        ]);
+        const extraCatOption = (activeCat && !allKnownValues.has(activeCat))
+            ? `<option selected value="${escapeHtml(activeCat)}">${escapeHtml(activeCat)}</option>`
+            : '';
+
         return `
             <div class="space-y-4 text-slate-700 dark:text-slate-300">
                 <div>
@@ -2368,7 +2391,13 @@ function getModalFieldsHTML(type, item) {
                     <div>
                         <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Kategori Folder <span class="text-rose-500">*</span></label>
                         <select id="repo_kategori" class="w-full px-4 py-2 bg-white dark:bg-slate-750 border border-slate-205 rounded-lg text-xs font-bold">
-                            ${categories.map(c => `<option ${activeCat === c ? 'selected' : ''} value="${c}">${c === 'Pedoman' ? 'Pedoman & Juknis' : (c === 'Template' ? 'Template Desain' : c)}</option>`).join('')}
+                            ${modalGroups.standard.map(c => `<option ${activeCat === c.id ? 'selected' : ''} value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('')}
+                            ${modalGroups.parents.map(p => `
+                                <optgroup label="${escapeHtml(p.label)}">
+                                    ${(p.subfolders || []).map(sub => `<option ${activeCat === sub.id ? 'selected' : ''} value="${escapeHtml(sub.id)}">${escapeHtml(sub.name)}</option>`).join('')}
+                                </optgroup>
+                            `).join('')}
+                            ${extraCatOption}
                         </select>
                     </div>
                     <div>
