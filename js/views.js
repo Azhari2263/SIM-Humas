@@ -11528,7 +11528,7 @@ let repoPage = 1;
 const repoLimit = 9;
 let repoActiveFolder = null; // null = Tampilan Awal (Folder Kategori) atau tampilan subfolder parent
 window.repoActiveFolder = null;
-let repoParentFolder = null; // 'SK Humas' atau 'SOP Tim Humas' saat menelusuri folder utama bersubfolder
+let repoParentFolder = null; // 'SK Humas', 'SOP Tim Humas', atau 'Assets' saat menelusuri folder utama bersubfolder
 window.repoParentFolder = null;
 
 const REPO_PARENT_CONFIG = {
@@ -11557,6 +11557,16 @@ const REPO_PARENT_CONFIG = {
         color: 'purple',
         bgBox: 'bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800/80',
         badge: 'bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-700'
+    },
+    'Assets': {
+        id: 'Assets',
+        name: 'Assets',
+        defaultSubfolders: [],
+        subtitle: 'Aset Media, Foto, Video & Grafis',
+        icon: 'fa-images',
+        color: 'cyan',
+        bgBox: 'bg-cyan-50 dark:bg-cyan-950/50 text-cyan-600 dark:text-cyan-400 border-cyan-200 dark:border-cyan-800/80',
+        badge: 'bg-cyan-100 dark:bg-cyan-900/60 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-700'
     }
 };
 
@@ -11574,6 +11584,9 @@ function getRepoParentFolderForCategory(cat) {
     }
     if (cLower === 'sop tim humas' || cLower.startsWith('sop tim humas ') || cLower.startsWith('sop tim humas/') || cLower.startsWith('sop tim humas-')) {
         return 'SOP Tim Humas';
+    }
+    if (cLower === 'assets' || cLower.startsWith('assets ') || cLower.startsWith('assets/') || cLower.startsWith('assets-')) {
+        return 'Assets';
     }
     if (typeof db !== 'undefined' && Array.isArray(db.masterData)) {
         const customMatch = db.masterData.find(m =>
@@ -11611,6 +11624,8 @@ function normalizeRepoCategory(cat) {
     if (cLower.startsWith('sk humas ')) return `SK Humas ${cTrim.slice(8).trim()}`;
     if (cLower === 'sop tim humas') return 'SOP Tim Humas';
     if (cLower.startsWith('sop tim humas ')) return `SOP Tim Humas ${cTrim.slice(13).trim()}`;
+    if (cLower === 'assets') return 'Assets';
+    if (cLower.startsWith('assets ')) return `Assets ${cTrim.slice(6).trim()}`;
     if (typeof db !== 'undefined' && Array.isArray(db.masterData)) {
         const customSub = db.masterData.find(m =>
             m && m.kategori === 'RepoSubfolder' &&
@@ -11715,7 +11730,8 @@ function getRepoModalCategoryGroups() {
         ],
         parents: [
             { id: 'SK Humas', label: 'SK Humas', subfolders: getRepoSubfolders('SK Humas') },
-            { id: 'SOP Tim Humas', label: 'SOP Tim Humas', subfolders: getRepoSubfolders('SOP Tim Humas') }
+            { id: 'SOP Tim Humas', label: 'SOP Tim Humas', subfolders: getRepoSubfolders('SOP Tim Humas') },
+            { id: 'Assets', label: 'Assets', subfolders: getRepoSubfolders('Assets') }
         ]
     };
 }
@@ -11831,6 +11847,17 @@ const REPO_FOLDER_DEFINITIONS = [
         bgBox: 'bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800/80',
         badge: 'bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-700',
         desc: 'Kumpulan dokumen Standar Operasional Prosedur (SOP) Tim Humas BPS Kalbar berdasarkan tahun (2026, 2027, dan seterusnya).'
+    },
+    {
+        id: 'Assets',
+        name: 'Assets',
+        subtitle: 'Aset Media, Foto, Video & Grafis',
+        icon: 'fa-images',
+        color: 'cyan',
+        hasSubfolders: true,
+        bgBox: 'bg-cyan-50 dark:bg-cyan-950/50 text-cyan-600 dark:text-cyan-400 border-cyan-200 dark:border-cyan-800/80',
+        badge: 'bg-cyan-100 dark:bg-cyan-900/60 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-700',
+        desc: 'Penyimpanan aset visual, foto dokumentasi, video, logo, dan materi grafis kehumasan BPS Kalbar yang dapat dikelompokkan ke dalam folder sesuai kebutuhan.'
     }
 ];
 
@@ -11848,6 +11875,13 @@ function getCategoryColor(rawCat) {
         return {
             bg: 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800',
             icon: 'fa-clipboard-check text-purple-500',
+            label: cat
+        };
+    }
+    if (cat === 'Assets' || parentCat === 'Assets') {
+        return {
+            bg: 'bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800',
+            icon: 'fa-images text-cyan-500',
             label: cat
         };
     }
@@ -12118,51 +12152,71 @@ function drawRepositoryContent() {
                 </div>
 
                 <!-- Grid Kartu Subfolder Tahun / Kustom -->
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                    ${subfolders.map(sub => {
-                        const subCount = items.filter(it => it.kategori === sub.id).length;
-                        const yearMatch = String(sub.name).match(/\b(19\d{2}|20\d{2})\b/);
-                        const subSubtitle = sub.isCustom
-                            ? (yearMatch ? `Folder Tahun ${yearMatch[1]} (Tambahan)` : 'Folder Tambahan')
-                            : (yearMatch ? `Arsip Tahun ${yearMatch[1]}` : parentCfg.subtitle);
-                        return `
-                            <div onclick="openRepoFolder(decodeURIComponent('${encodeURIComponent(sub.id)}'))" class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-205 dark:border-slate-705 p-6 shadow-xs hover:shadow-lg hover:border-indigo-400 dark:hover:border-indigo-500 transition-all duration-200 cursor-pointer group flex flex-col justify-between relative overflow-hidden">
-                                <div class="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-slate-100/50 dark:from-slate-700/20 to-transparent rounded-bl-full pointer-events-none group-hover:scale-125 transition-transform duration-300"></div>
-                                <div>
-                                    <div class="flex items-start justify-between mb-4 gap-2">
-                                        <div class="w-13 h-13 rounded-2xl ${parentCfg.bgBox} border flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shadow-xs">
-                                            <i class="fa-solid fa-folder-closed group-hover:hidden"></i>
-                                            <i class="fa-solid fa-folder-open hidden group-hover:inline-block"></i>
-                                        </div>
-                                        <div class="flex items-center gap-1.5 relative z-10">
-                                            <span class="px-3 py-1 rounded-full text-xs font-extrabold ${parentCfg.badge} border shadow-xs">
-                                                ${subCount} Dokumen
-                                            </span>
-                                            ${canManage && sub.isCustom ? `
-                                                <button type="button" onclick="event.stopPropagation(); confirmDeleteRepoSubfolder('${encodeURIComponent(sub.id)}', decodeURIComponent('${encodeURIComponent(repoParentFolder)}'))" title="Hapus Folder" class="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 flex items-center justify-center text-xs transition-all">
-                                                    <i class="fa-solid fa-trash-can"></i>
-                                                </button>
-                                            ` : ''}
-                                        </div>
-                                    </div>
-                                    <h4 class="text-base font-black text-slate-800 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                                        ${escapeHtml(sub.name)}
-                                    </h4>
-                                    <p class="text-[11px] font-bold text-indigo-500/80 dark:text-indigo-400/80 mt-0.5">
-                                        ${escapeHtml(subSubtitle)}
-                                    </p>
-                                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 line-clamp-2 leading-relaxed">
-                                        ${escapeHtml(sub.desc)}
-                                    </p>
-                                </div>
-                                <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-700/80 flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-400 group-hover:translate-x-1 transition-transform">
-                                    <span class="flex items-center gap-1.5"><i class="fa-regular fa-folder-open text-xs"></i> Buka Folder</span>
-                                    <i class="fa-solid fa-arrow-right text-[11px]"></i>
-                                </div>
+                ${subfolders.length === 0 ? `
+                    <div class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-12 text-center animate-fade-in shadow-xs">
+                        <div class="w-16 h-16 rounded-full ${parentCfg.bgBox} border mx-auto flex items-center justify-center text-2xl mb-4">
+                            <i class="fa-solid ${parentCfg.icon}"></i>
+                        </div>
+                        <h3 class="text-sm font-bold text-slate-700 dark:text-slate-200">Belum ada folder di dalam ${escapeHtml(parentCfg.name)}</h3>
+                        <p class="text-xs text-slate-400 mt-1 max-w-sm mx-auto">Gunakan tombol Tambah Folder untuk membuat folder baru sesuai kebutuhan atau tahun.</p>
+                        ${canManage ? `
+                            <div class="mt-5">
+                                <button onclick="openAddRepoSubfolderModal(decodeURIComponent('${encodeURIComponent(repoParentFolder)}'))" class="btn-primary py-2 px-4 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
+                                    <i class="fa-solid fa-folder-plus"></i> Tambah Folder
+                                </button>
                             </div>
-                        `;
-                    }).join('')}
-                </div>
+                        ` : ''}
+                    </div>
+                ` : `
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                        ${subfolders.map(sub => {
+                            const subCount = items.filter(it => it.kategori === sub.id).length;
+                            const yearMatch = String(sub.name).match(/\b(19\d{2}|20\d{2})\b/);
+                            const subSubtitle = sub.isCustom
+                                ? (yearMatch ? `Folder Tahun ${yearMatch[1]} (Tambahan)` : 'Folder Tambahan')
+                                : (yearMatch ? `Arsip Tahun ${yearMatch[1]}` : parentCfg.subtitle);
+                            return `
+                                <div onclick="openRepoFolder(decodeURIComponent('${encodeURIComponent(sub.id)}'))" class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-205 dark:border-slate-705 p-6 shadow-xs hover:shadow-lg hover:border-indigo-400 dark:hover:border-indigo-500 transition-all duration-200 cursor-pointer group flex flex-col justify-between relative overflow-hidden">
+                                    <div class="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-slate-100/50 dark:from-slate-700/20 to-transparent rounded-bl-full pointer-events-none group-hover:scale-125 transition-transform duration-300"></div>
+                                    <div>
+                                        <div class="flex items-start justify-between mb-4 gap-2">
+                                            <div class="w-13 h-13 rounded-2xl ${parentCfg.bgBox} border flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shadow-xs">
+                                                <i class="fa-solid fa-folder-closed group-hover:hidden"></i>
+                                                <i class="fa-solid fa-folder-open hidden group-hover:inline-block"></i>
+                                            </div>
+                                            <div class="flex items-center gap-1.5 relative z-10">
+                                                <span class="px-3 py-1 rounded-full text-xs font-extrabold ${parentCfg.badge} border shadow-xs">
+                                                    ${subCount} Dokumen
+                                                </span>
+                                                ${canManage && sub.isCustom ? `
+                                                    <button type="button" onclick="event.stopPropagation(); openEditRepoSubfolderModal('${encodeURIComponent(sub.id)}', decodeURIComponent('${encodeURIComponent(repoParentFolder)}'))" title="Edit Folder" class="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-950/60 dark:hover:text-indigo-400 flex items-center justify-center text-xs transition-all">
+                                                        <i class="fa-solid fa-pen"></i>
+                                                    </button>
+                                                    <button type="button" onclick="event.stopPropagation(); confirmDeleteRepoSubfolder('${encodeURIComponent(sub.id)}', decodeURIComponent('${encodeURIComponent(repoParentFolder)}'))" title="Hapus Folder" class="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 flex items-center justify-center text-xs transition-all">
+                                                        <i class="fa-solid fa-trash-can"></i>
+                                                    </button>
+                                                ` : ''}
+                                            </div>
+                                        </div>
+                                        <h4 class="text-base font-black text-slate-800 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                            ${escapeHtml(sub.name)}
+                                        </h4>
+                                        <p class="text-[11px] font-bold text-indigo-500/80 dark:text-indigo-400/80 mt-0.5">
+                                            ${escapeHtml(subSubtitle)}
+                                        </p>
+                                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 line-clamp-2 leading-relaxed">
+                                            ${escapeHtml(sub.desc)}
+                                        </p>
+                                    </div>
+                                    <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-700/80 flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-400 group-hover:translate-x-1 transition-transform">
+                                        <span class="flex items-center gap-1.5"><i class="fa-regular fa-folder-open text-xs"></i> Buka Folder</span>
+                                        <i class="fa-solid fa-arrow-right text-[11px]"></i>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `}
 
                 ${directParentDocs.length > 0 ? `
                     <div class="bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -12254,7 +12308,7 @@ function drawRepositoryContent() {
                                             </span>
                                             ${isParentDef ? `
                                                 <span class="text-[10px] font-bold text-slate-400 dark:text-slate-400">
-                                                    ${subfolders.length} Folder Tahun
+                                                    ${subfolders.length} ${f.id === 'Assets' ? 'Folder' : 'Folder Tahun'}
                                                 </span>
                                             ` : ''}
                                         </div>
@@ -12337,6 +12391,10 @@ function drawRepositoryContent() {
     const backTarget = (repoActiveFolder && activeParentForFolder && repoActiveFolder !== activeParentForFolder) ? activeParentForFolder : null;
     const backLabel = backTarget ? `Kembali ke ${backTarget}` : 'Semua Folder';
 
+    const activeCustomSubfolder = (repoActiveFolder && activeParentForFolder && repoActiveFolder !== activeParentForFolder)
+        ? getRepoSubfolders(activeParentForFolder).find(s => s.id === repoActiveFolder && s.isCustom)
+        : null;
+
     const folderHeaderHTML = `
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 bg-slate-50 dark:bg-slate-900/70 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 animate-fade-in shadow-xs">
             <div class="flex items-center gap-3 flex-wrap">
@@ -12360,6 +12418,11 @@ function drawRepositoryContent() {
                 </div>
             </div>
             <div class="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                ${canManage && activeCustomSubfolder ? `
+                    <button onclick="openEditRepoSubfolderModal('${encodeURIComponent(activeCustomSubfolder.id)}', decodeURIComponent('${encodeURIComponent(activeParentForFolder)}'))" class="btn-secondary px-3.5 py-2 text-xs font-bold flex items-center gap-1.5 shadow-xs">
+                        <i class="fa-solid fa-pen"></i> Edit Folder
+                    </button>
+                ` : ''}
                 ${canManage ? `
                     <button onclick="openModal('repository')" class="btn-primary px-3.5 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-xs">
                         <i class="fa-solid fa-cloud-arrow-up"></i> Tambah ke Folder Ini
@@ -12832,6 +12895,208 @@ window.submitAddRepoSubfolder = function(event, parentId) {
 
     closeAddRepoSubfolderModal();
     showToast(`Folder "${folderName}" berhasil ditambahkan!`, 'success');
+    drawRepositoryContent();
+};
+
+window.openEditRepoSubfolderModal = function(encodedFolderName, parentId) {
+    const folderName = encodedFolderName ? decodeURIComponent(encodedFolderName).trim() : '';
+    if (!folderName || !isRepoParentFolder(parentId)) return;
+
+    const customRec = (Array.isArray(db.masterData) ? db.masterData : []).find(m =>
+        m && m.kategori === 'RepoSubfolder' &&
+        String(m.kode || '').trim() === parentId &&
+        String(m.nilai || m.nama || '').trim().toLowerCase() === folderName.toLowerCase()
+    );
+    if (!customRec) {
+        showToast('Folder bawaan tidak dapat diedit.', 'warning');
+        return;
+    }
+
+    document.getElementById('repo-edit-subfolder-modal')?.remove();
+    const parentCfg = REPO_PARENT_CONFIG[parentId];
+    const currentName = String(customRec.nilai || customRec.nama || folderName).trim();
+    const currentDesc = String(customRec.keterangan || '').trim();
+
+    const modal = document.createElement('div');
+    modal.id = 'repo-edit-subfolder-modal';
+    modal.className = 'modal';
+    modal.innerHTML = `
+        <div class="modal-content p-6 shadow-2xl border border-slate-100 dark:border-slate-700 max-w-md w-full">
+            <div class="flex justify-between items-center mb-5 border-b border-slate-100 dark:border-slate-700 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl ${parentCfg.bgBox} border flex items-center justify-center">
+                        <i class="fa-solid fa-pen-to-square"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                            Edit Folder di ${escapeHtml(parentCfg.name)}
+                        </h3>
+                        <p class="text-[11px] text-slate-400">Ubah nama dan keterangan folder</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeEditRepoSubfolderModal()" class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-650 hover:bg-slate-50 dark:hover:bg-slate-750 transition-all">
+                    <i class="fa-solid fa-times text-lg"></i>
+                </button>
+            </div>
+
+            <div id="repo-edit-subfolder-error" class="hidden mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                <i class="fa-solid fa-circle-exclamation shrink-0"></i>
+                <span id="repo-edit-subfolder-error-text"></span>
+            </div>
+
+            <form onsubmit="submitEditRepoSubfolder(event, '${encodeURIComponent(currentName)}', decodeURIComponent('${encodeURIComponent(parentId)}'))" class="space-y-4 text-slate-700 dark:text-slate-300">
+                <div>
+                    <label for="repo_edit_subfolder_name" class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+                        Nama Folder <span class="text-rose-500">*</span>
+                    </label>
+                    <input type="text" id="repo_edit_subfolder_name" value="${escapeHtml(currentName)}" maxlength="80"
+                        class="w-full px-4 py-2.5 bg-white dark:bg-slate-750 border border-slate-205 dark:border-slate-600 rounded-xl text-xs font-bold text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500"
+                        placeholder="Masukkan nama folder" required>
+                </div>
+
+                <div>
+                    <label for="repo_edit_subfolder_desc" class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+                        Keterangan / Deskripsi Folder
+                    </label>
+                    <textarea id="repo_edit_subfolder_desc" rows="3" maxlength="250"
+                        class="w-full px-4 py-2.5 bg-white dark:bg-slate-750 border border-slate-205 dark:border-slate-600 rounded-xl text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500"
+                        placeholder="Tambahkan atau perbarui keterangan folder...">${escapeHtml(currentDesc)}</textarea>
+                </div>
+
+                <div class="flex gap-3 mt-6 pt-4 border-t border-slate-100 dark:border-slate-700">
+                    <button type="submit" id="repo-edit-subfolder-submit-btn" class="btn-primary flex-1 py-2.5 text-xs font-bold uppercase tracking-wider flex justify-center items-center gap-2">
+                        <i class="fa-solid fa-save"></i> <span>Simpan Perubahan</span>
+                    </button>
+                    <button type="button" onclick="closeEditRepoSubfolderModal()" class="btn-secondary flex-1 py-2.5 text-xs font-bold uppercase tracking-wider">
+                        Batal
+                    </button>
+                </div>
+            </form>
+        </div>
+    `;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeEditRepoSubfolderModal();
+    });
+    setTimeout(() => {
+        const inputEl = document.getElementById('repo_edit_subfolder_name');
+        if (inputEl) {
+            inputEl.focus();
+            inputEl.select();
+        }
+    }, 30);
+};
+
+window.closeEditRepoSubfolderModal = function() {
+    document.getElementById('repo-edit-subfolder-modal')?.remove();
+};
+
+window.submitEditRepoSubfolder = function(event, encodedOldName, parentId) {
+    event.preventDefault();
+    const oldName = encodedOldName ? decodeURIComponent(encodedOldName).trim() : '';
+    if (!oldName || !isRepoParentFolder(parentId)) return;
+
+    const errBox = document.getElementById('repo-edit-subfolder-error');
+    const errText = document.getElementById('repo-edit-subfolder-error-text');
+    const showErr = (msg) => {
+        if (errText) errText.textContent = msg;
+        if (errBox) errBox.classList.remove('hidden');
+        showToast(msg, 'error');
+    };
+    if (errBox) errBox.classList.add('hidden');
+
+    const newName = String(document.getElementById('repo_edit_subfolder_name')?.value || '').trim().replace(/\s+/g, ' ');
+    const newDesc = String(document.getElementById('repo_edit_subfolder_desc')?.value || '').trim();
+
+    if (!newName) {
+        showErr('Nama folder wajib diisi.');
+        return;
+    }
+    if (/[<>]/.test(newName)) {
+        showErr('Nama folder tidak boleh mengandung karakter < atau >.');
+        return;
+    }
+
+    const customRec = (Array.isArray(db.masterData) ? db.masterData : []).find(m =>
+        m && m.kategori === 'RepoSubfolder' &&
+        String(m.kode || '').trim() === parentId &&
+        String(m.nilai || m.nama || '').trim().toLowerCase() === oldName.toLowerCase()
+    );
+    if (!customRec) {
+        showErr('Data folder tidak ditemukan.');
+        return;
+    }
+
+    const groups = getRepoModalCategoryGroups();
+    const takenNames = new Set([
+        ...groups.standard.map(c => c.id.toLowerCase()),
+        ...groups.parents.map(p => p.id.toLowerCase()),
+        ...groups.parents.flatMap(p => (p.subfolders || []).map(s => s.name.toLowerCase()))
+    ]);
+
+    if (newName.toLowerCase() !== oldName.toLowerCase() && takenNames.has(newName.toLowerCase())) {
+        showErr(`Folder "${newName}" sudah tersedia.`);
+        return;
+    }
+
+    const updatedRec = {
+        ...customRec,
+        kategori: 'RepoSubfolder',
+        kode: parentId,
+        nilai: newName,
+        nama: newName,
+        keterangan: newDesc || `Kumpulan dokumen dan arsip ${newName}.`
+    };
+
+    if (typeof sendDataToServer === 'function') {
+        sendDataToServer('update', 'master_data', updatedRec).catch(err => {
+            console.error('Update subfolder sync error:', err);
+        });
+    } else {
+        const idx = db.masterData.findIndex(m => isSameRecordId(m.id, customRec.id));
+        if (idx !== -1) db.masterData[idx] = updatedRec;
+        if (typeof saveLocalFallback === 'function') saveLocalFallback('masterData');
+    }
+
+    // Jika nama folder berubah, perbarui juga kategori pada dokumen yang tersimpan di folder tersebut
+    if (newName !== oldName && Array.isArray(db.repository)) {
+        const docsToUpdate = db.repository.filter(doc =>
+            doc && !(window.isUserGuideDoc && window.isUserGuideDoc(doc)) &&
+            normalizeRepoCategory(doc.kategori).toLowerCase() === oldName.toLowerCase()
+        );
+        docsToUpdate.forEach(doc => {
+            const updatedDoc = { ...doc, kategori: newName };
+            if (typeof sendDataToServer === 'function') {
+                sendDataToServer('update', 'repository', updatedDoc).catch(err => {
+                    console.error('Update doc category on folder rename error:', err);
+                });
+            } else {
+                const dIdx = db.repository.findIndex(d => isSameRecordId(d.id, doc.id));
+                if (dIdx !== -1) db.repository[dIdx] = updatedDoc;
+            }
+        });
+        if (typeof saveLocalFallback === 'function' && typeof sendDataToServer !== 'function') {
+            saveLocalFallback('repository');
+        }
+    }
+
+    if (repoActiveFolder && repoActiveFolder.toLowerCase() === oldName.toLowerCase()) {
+        repoActiveFolder = newName;
+        window.repoActiveFolder = newName;
+    }
+    if (repoCategoryFilter && repoCategoryFilter.toLowerCase() === oldName.toLowerCase()) {
+        repoCategoryFilter = newName;
+    }
+
+    if (typeof logActivity === 'function') {
+        const changeDesc = newName !== oldName
+            ? `Mengubah folder "${oldName}" menjadi "${newName}" di dalam ${parentId}.`
+            : `Memperbarui keterangan folder "${newName}" di dalam ${parentId}.`;
+        logActivity('Ubah Folder Pusat Dokumen', changeDesc);
+    }
+
+    closeEditRepoSubfolderModal();
+    showToast(`Folder "${newName}" berhasil diperbarui!`, 'success');
     drawRepositoryContent();
 };
 

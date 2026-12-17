@@ -2361,7 +2361,8 @@ function getModalFieldsHTML(type, item) {
                 ],
                 parents: [
                     { id: 'SK Humas', label: 'SK Humas', subfolders: [{ id: 'SK Humas 2026', name: 'SK Humas 2026' }, { id: 'SK Humas 2027', name: 'SK Humas 2027' }] },
-                    { id: 'SOP Tim Humas', label: 'SOP Tim Humas', subfolders: [{ id: 'SOP Tim Humas 2026', name: 'SOP Tim Humas 2026' }, { id: 'SOP Tim Humas 2027', name: 'SOP Tim Humas 2027' }] }
+                    { id: 'SOP Tim Humas', label: 'SOP Tim Humas', subfolders: [{ id: 'SOP Tim Humas 2026', name: 'SOP Tim Humas 2026' }, { id: 'SOP Tim Humas 2027', name: 'SOP Tim Humas 2027' }] },
+                    { id: 'Assets', label: 'Assets', subfolders: [] }
                 ]
             };
 
@@ -2370,12 +2371,14 @@ function getModalFieldsHTML(type, item) {
             const parentObj = modalGroups.parents.find(p => p.id === window.repoParentFolder);
             if (parentObj && parentObj.subfolders && parentObj.subfolders.length > 0) {
                 defaultCat = parentObj.subfolders[0].id;
+            } else if (parentObj) {
+                defaultCat = parentObj.id;
             }
         }
         const activeCat = item?.kategori || defaultCat || 'Pedoman';
         const allKnownValues = new Set([
             ...modalGroups.standard.map(c => c.id),
-            ...modalGroups.parents.flatMap(p => (p.subfolders || []).map(s => s.id))
+            ...modalGroups.parents.flatMap(p => (p.subfolders && p.subfolders.length > 0) ? p.subfolders.map(s => s.id) : [p.id])
         ]);
         const extraCatOption = (activeCat && !allKnownValues.has(activeCat))
             ? `<option selected value="${escapeHtml(activeCat)}">${escapeHtml(activeCat)}</option>`
@@ -2394,7 +2397,9 @@ function getModalFieldsHTML(type, item) {
                             ${modalGroups.standard.map(c => `<option ${activeCat === c.id ? 'selected' : ''} value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('')}
                             ${modalGroups.parents.map(p => `
                                 <optgroup label="${escapeHtml(p.label)}">
-                                    ${(p.subfolders || []).map(sub => `<option ${activeCat === sub.id ? 'selected' : ''} value="${escapeHtml(sub.id)}">${escapeHtml(sub.name)}</option>`).join('')}
+                                    ${(p.subfolders && p.subfolders.length > 0)
+                                        ? p.subfolders.map(sub => `<option ${activeCat === sub.id ? 'selected' : ''} value="${escapeHtml(sub.id)}">${escapeHtml(sub.name)}</option>`).join('')
+                                        : `<option ${activeCat === p.id ? 'selected' : ''} value="${escapeHtml(p.id)}">${escapeHtml(p.label)} (Folder Utama)</option>`}
                                 </optgroup>
                             `).join('')}
                             ${extraCatOption}
